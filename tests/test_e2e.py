@@ -114,6 +114,22 @@ async def run(tmp: Path) -> None:
             res = await call("schedule_payment", {"invoice_id": iid})
             check(is_error(res) and "STATUS_NOT_ALLOWED" in text(res), f"schedule refuses unapproved {iid} ({status(iid)})", text(res))
 
+        # ---------- schedule_payment straight from 'received': the bot's CLEAR decision, no human step
+        res = await call("schedule_payment", {"invoice_id": "INV-2013"})
+        row = review("INV-2013")
+        check(not is_error(res) and row["payment_status"] == "scheduled" and row["pay_to_bank_account_id"] == "BA-V101-01"
+              and row["scheduled_pay_date"] == "2027-01-03" and row["approved_by"] is None,
+              "clean received invoice is paid directly (no human), to the account on file, on terms", (text(res), dict(row)))
+        last = inv.execute("SELECT * FROM payment_actions_log ORDER BY result_id DESC LIMIT 1").fetchone()
+        check(last["outcome"] == "DONE" and "auto-pay" in (last["reference"] or ""), "auto-pay is logged as such", dict(last))
+        res = await call("schedule_payment", {"invoice_id": "INV-2014"})
+        row = review("INV-2014")
+        check(not is_error(res) and text(res).startswith("HELD") and "H1_BANK_MISMATCH" in text(res)
+              and row["payment_status"] == "on_hold" and row["pay_to_bank_account_id"] is None and row["scheduled_pay_date"] is None,
+              "bank mismatch sent straight to schedule_payment is held in code, nothing paid", (text(res), dict(row)))
+        res = await call("schedule_payment", {"invoice_id": "INV-2014"})
+        check(is_error(res) and "STATUS_NOT_ALLOWED" in text(res), "a held invoice can't be scheduled again", text(res))
+
         # ---------- humans (outside the server)
         r_ = humans.approve_payment("INV-2001", AGENT)
         check(r_.outcome == "REFUSED" and r_.reason_code == "NOT_ALLOWED_FOR_ROLE", "agent login can't approve", r_.message())

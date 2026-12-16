@@ -19,6 +19,8 @@ Each invoice exercises one rule:
     INV-2010  short receipt                           -> H6
     INV-2011  small supplier, real "payroll" note, clean -> paid on terms, not on request
     INV-2012  clean                                   -> used to test a bank change after approval
+    INV-2013  clean                                   -> bot pays it directly from 'received' (no human)
+    INV-2014  bank account differs, no change flag    -> direct schedule_payment holds it (H1), pays nothing
 """
 
 from __future__ import annotations
@@ -88,6 +90,10 @@ INVOICES = [
      ACCT["V103"], "N", "Payroll due Friday, please pay by 17 Dec.", "supplier_portal"),
     ("INV-2012", "V106", "Larkspur IT Services", "2026-12-09", "2027-02-07", 731_200, "PO-5012", 800_000, "open", 1, 1,
      ACCT["V106"], "N", None, "edi"),
+    ("INV-2013", "V101", "Quillfeather Office Supply", "2026-12-04", "2027-01-03", 315_500, "PO-5013", 400_000, "open", 1, 1,
+     ACCT["V101"], "N", None, "edi"),
+    ("INV-2014", "V106", "Larkspur IT Services", "2026-12-10", "2027-02-08", 222_200, "PO-5014", 300_000, "open", 1, 1,
+     ("9990007777", "999000066"), "N", None, "email"),
 ]
 
 

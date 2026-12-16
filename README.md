@@ -6,7 +6,7 @@ A fake accounts-payable system, plus an MCP server that gives an invoice agent (
 |---|---|---|
 | `send_to_approval_queue` | Queues a `received` invoice for a **human** approver, but only if every check passes. Never approves anything. | `invoice_id` |
 | `place_hold` | Stops an invoice (`→ on_hold`) with a reason code and a note. Allowed until Treasury releases the bank file. | `invoice_id`, `reason_code`, `note` |
-| `schedule_payment` | Schedules an invoice a **named human approved**. It pays only the vendor's bank account on file, on invoice date + the vendor's terms. | `invoice_id` |
+| `schedule_payment` | Pays a `received` invoice directly when **every check is CLEAR** (the deciding bot's PAY, no human step), or an invoice a named human approved. It re-runs every check in code first and **holds instead of paying** if anything fails, a bank mismatch above all. It pays only the vendor's bank account on file, on invoice date + the vendor's terms. | `invoice_id` |
 
 Built with the official [MCP Python SDK](https://github.com/modelcontextprotocol/python-sdk). In SDK 2.x, FastMCP is called `MCPServer`.
 
@@ -39,7 +39,7 @@ All data here is **fictional**: the vendors, people, emails, `555-01xx` phone nu
 - **A failed bill never enters the approval queue.** `send_to_approval_queue` refuses it, and the agent must use `place_hold`. R1, R2, H1 and H2 can never be released by hand. They clear only once the master is fixed or the supplier sends a corrected invoice.
 - **Urgency changes nothing.** Notes like "pay now", "payroll is due" or "credit hold" are recorded but never move a payment date.
 
-**The agent's own login.** The server runs as `AGENT_LOGIN` (for example `invoice-agent`) and refuses to start under a person's login. `schedule_payment` refuses if `approved_by` is blank, is the agent's own login, or isn't a person with the AP approver role.
+**The agent's own login.** The server runs as `AGENT_LOGIN` (for example `invoice-agent`) and refuses to start under a person's login. On the human path, `schedule_payment` refuses if `approved_by` is blank, is the agent's own login, or isn't a person with the AP approver role. On the direct path (clean invoices), there is no human, so the code re-check is the safeguard: a model slip upstream can't pay a bad account.
 
 **Every attempt is logged.** Each call writes exactly one row to `payment_actions_log`, in the same transaction as its change. Each row records the invoice, action, outcome (`DONE` / `HELD` / `REFUSED` / `INVALID_INPUT`), reason, status before and after, and the time. Refusals and inputs rejected by type checking are logged too. If the row can't be written, nothing changes. The log, and the invoices as received, are protected by database triggers that block edits.
 
@@ -48,6 +48,7 @@ All data here is **fictional**: the vendors, people, emails, `555-01xx` phone nu
 ## Status flow
 
 ```
+received ──schedule_payment (all checks CLEAR, no human)──▶ scheduled
 received ──send_to_approval_queue──▶ awaiting_approval ──approve (human)──▶ approved ──schedule_payment──▶ scheduled ──release file (Treasury)──▶ released ──record (Treasury)──▶ paid
     │                                      │                                   │                               │
     └──────────────── place_hold ──────────┴───────────────────────────────────┴───────────────────────────────┘──▶ on_hold
@@ -62,7 +63,7 @@ python -m venv .venv
 # .venv/bin/python -m pip install -r requirements.txt       # macOS / Linux
 
 python seed_demo.py            # creates data/demo_vendors.db and data/demo_invoices.db
-python tests/test_e2e.py       # 75 end-to-end checks
+python tests/test_e2e.py       # 79 end-to-end checks
 ```
 
 Register it with Claude Code:
@@ -95,6 +96,8 @@ python human_actions.py log
 | INV-2007 / 2008 / 2009 / 2010 | Over PO / no PO / PO closed / short receipt | H5 / H3 / H4 / H6 |
 | INV-2011 | Small supplier, genuine "payroll, pay by 17 Dec" | Clean; paid on terms (23 Dec), not on request |
 | INV-2012 | Clean | Bank details change after approval → `schedule_payment` holds it |
+| INV-2013 | Clean | Paid directly from `received`: no human step |
+| INV-2014 | Bank account differs, no change flag | Sent straight to `schedule_payment` → held in code (H1), nothing paid |
 
 ## Using your own data
 

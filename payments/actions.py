@@ -176,15 +176,23 @@ class PaymentService:
         return self._execute(invoice_id, action_id, "place_hold", "place_hold", self.agent_login, AGENT_ROLE, decide)
 
     def schedule_payment(self, invoice_id: str) -> ActionResult:
+        # Two ways in:
+        #  * 'received' - the deciding bot found the invoice CLEAR and pays it with no human step
+        #  * 'approved' - a named AP approver approved it (e.g. after a hold was released)
+        # Either way every check is re-run here in code, so a model slip can never pay a bad account:
+        # any failure (bank mismatch first of all) places a hold instead of scheduling.
         def decide(row):
-            if row["payment_status"] != "approved":
+            status = row["payment_status"]
+            if status not in ("received", "approved"):
                 return Decision("REFUSED", "STATUS_NOT_ALLOWED",
-                                f"only 'approved' invoices can be scheduled; this one is '{row['payment_status']}'")
+                                f"only 'received' (bot's CLEAR decision) or 'approved' invoices can be scheduled; "
+                                f"this one is '{status}'")
             approver = row["approved_by"]
-            person = self._person(approver) if approver else None
-            if not approver or approver == self.agent_login or person is None or person["role"] != "AP approver":
-                return Decision("REFUSED", "NOT_HUMAN_APPROVED",
-                                f"approved_by is {approver!r}; it must be a named person with the AP approver role")
+            if status == "approved":
+                person = self._person(approver) if approver else None
+                if not approver or approver == self.agent_login or person is None or person["role"] != "AP approver":
+                    return Decision("REFUSED", "NOT_HUMAN_APPROVED",
+                                    f"approved_by is {approver!r}; it must be a named person with the AP approver role")
             check = run_checks(self.inv, self.ven, invoice_id, self.today())
             blocking = self._blocking(check, row)
             if blocking:
@@ -202,7 +210,8 @@ class PaymentService:
                             f"Money moves only when Treasury releases the bank file.",
                             {"payment_status": "scheduled", "pay_to_bank_account_id": check.active_bank_account_id,
                              "scheduled_pay_date": pay_date.isoformat(), **_check_columns(check)},
-                            reference=f"approved by {approver}")
+                            reference=f"approved by {approver}" if status == "approved"
+                            else "auto-pay: all checks CLEAR, no human step")
         return self._execute(invoice_id, "A06", "schedule_payment", "schedule_payment", self.agent_login, AGENT_ROLE, decide)
 
     # ------------------------------------------------------------------ human-only actions

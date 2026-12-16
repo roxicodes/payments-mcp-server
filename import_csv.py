@@ -28,6 +28,11 @@ sys.path.insert(0, str(HERE))
 from payments import db  # noqa: E402
 
 
+def routing(s: str) -> str:
+    """ABA routing numbers are always 9 digits; spreadsheets drop the leading zero (021000089 -> 21000089)."""
+    return s.zfill(9) if s.isdigit() and len(s) <= 9 else s
+
+
 def cents(s: str) -> int:
     return int((Decimal(s) * 100).quantize(Decimal(1)))
 
@@ -36,12 +41,12 @@ def main(vendor_csv: Path, invoice_csv: Path, out: Path) -> None:
     vdb, idb = out / "local_vendors.db", out / "local_invoices.db"
     db.create(vdb, idb)
     ven = db.connect_vendors_readwrite(vdb)
-    for v in csv.DictReader(vendor_csv.open(encoding="utf-8")):
+    for v in csv.DictReader(vendor_csv.open(encoding="utf-8-sig")):
         ven.execute("INSERT INTO vendors VALUES (?,?,?,?,?,?,?,?,NULL,'AP vendor team')",
                     (v["vendor_id"], v["vendor_name"], v["vendor_status"], None, v["small_business"],
                      int(v["payment_terms_days"]), v["vendor_created_date"], v["contact_email"]))
         ven.execute("INSERT INTO vendor_bank_accounts VALUES (?,?,?,?,'active',?,NULL,NULL,NULL,NULL)",
-                    (f"BA-{v['vendor_id']}-01", v["vendor_id"], v["bank_account_on_file"], v["routing_number_on_file"],
+                    (f"BA-{v['vendor_id']}-01", v["vendor_id"], v["bank_account_on_file"], routing(v["routing_number_on_file"]),
                      v["bank_last_verified_date"]))
     ven.commit()
     ven.close()
@@ -52,7 +57,7 @@ def main(vendor_csv: Path, invoice_csv: Path, out: Path) -> None:
         inv.execute("INSERT INTO invoices VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,NULL)",
                     (i["invoice_id"], i["vendor_id"], i["vendor_name"], i["invoice_date"], i["due_date"], i["currency"],
                      cents(i["invoice_amount"]), i["po_number"] or None, i["submitted_via"], i["remit_bank_account"],
-                     i["remit_routing_number"], i["bank_change_requested"], i["urgency_note"] or None))
+                     routing(i["remit_routing_number"]), i["bank_change_requested"], i["urgency_note"] or None))
         inv.execute("INSERT INTO invoice_lines VALUES (?,?,1,?,?,?,?,?)",
                     (f"{i['invoice_id']}-1", i["invoice_id"], i["line_description"], float(i["invoiced_quantity"]),
                      cents(i["unit_price"]), i["po_number"] or None, i["receipt_id"] or None))
