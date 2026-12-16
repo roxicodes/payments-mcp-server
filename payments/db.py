@@ -199,6 +199,17 @@ def create(vendors_path: Path, invoices_path: Path) -> None:
         con.close()
 
 
+def create_vendors(vendors_path: Path) -> None:
+    """Rebuild only the vendors database (from the master); the invoices database keeps its history."""
+    vendors_path.parent.mkdir(parents=True, exist_ok=True)
+    if vendors_path.exists():
+        vendors_path.unlink()
+    con = sqlite3.connect(vendors_path)
+    con.executescript(VENDORS_SCHEMA)
+    con.commit()
+    con.close()
+
+
 def connect_vendors_readonly(path: Path) -> sqlite3.Connection:
     """The server's only way into vendors.db: read-only at the SQLite level."""
     if not Path(path).exists():

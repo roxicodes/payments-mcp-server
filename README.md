@@ -116,3 +116,11 @@ python import_csv.py vendor_master.csv invoice_batch.csv    # -> data/local/ (gi
 - `human_actions.py`: CLI for the human roles
 - `seed_demo.py` / `import_csv.py`: fictional demo data / your own CSVs
 - `tests/test_e2e.py`: end-to-end tests over stdio
+
+## Reruns never pay twice
+
+`import_csv.py` treats the invoices database as persistent: it only **adds** invoice ids it hasn't seen,
+and a known invoice keeps its status. A rerun or a double click then hits the status rules and is
+**REFUSED** (`STATUS_NOT_ALLOWED`, `DUPLICATE_HOLD`). A known invoice id that arrives again with a different
+amount or bank details is **not** imported over the original; the importer prints a warning for a person.
+`--fresh` starts empty (tests and demos only). `python tests/test_rerun.py` checks all of this (15 checks).
